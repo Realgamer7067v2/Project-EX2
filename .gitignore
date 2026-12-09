@@ -1,0 +1,15 @@
+.venv*/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+.env*
+workbench-profile.json
+*.onnx
+*.pt
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+*.jsonl
+*.sqlite*

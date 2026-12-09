@@ -1,0 +1,14 @@
+services:
+  workbench:
+    build:
+      target: ${WORKBENCH_GPU_TARGET:-gpu-visual}
+    image: vision-workbench:${WORKBENCH_GPU_TARGET:-gpu-visual}
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

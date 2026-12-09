@@ -1,0 +1,26 @@
+{
+  "template": {
+    "mode": "template",
+    "frames": 60,
+    "detector_runs": 30,
+    "every": 2,
+    "labeled_frames": 60,
+    "processing_p95_ms": 48.9,
+    "confirmed_tracks": {
+      "Mounting plate": 3
+    },
+    "crossings": {
+      "Mounting plate": 1
+    },
+    "rejected_by_reviews": 0,
+    "frame_true_positives": 165,
+    "frame_wrong_matches": 7,
+    "frame_misses": 6,
+    "objects_missed": 0,
+    "first_visible_to_confirmed_p95_ms": 83.3,
+    "expected_crossings": 1,
+    "missed_crossings": 0,
+    "double_counts": 0,
+    "other_crossing_events": 0
+  }
+}

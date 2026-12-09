@@ -1,0 +1,6 @@
+open-image-models==0.6.0
+fast-plate-ocr==1.1.0
+opencv-python-headless==5.1.0.95
+fastapi>=0.115,<1
+uvicorn>=0.32,<1
+python-multipart>=0.0.22,<1

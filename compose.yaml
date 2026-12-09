@@ -1,0 +1,17 @@
+name: vision-workbench
+
+services:
+  workbench:
+    build:
+      context: .
+      target: ${WORKBENCH_CPU_TARGET:-cpu}
+    image: vision-workbench:${WORKBENCH_CPU_TARGET:-cpu}
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WORKBENCH_PORT:-8765}:8765"
+    volumes:
+      - workbench-data:/data
+
+volumes:
+  workbench-data:

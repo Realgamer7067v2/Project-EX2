@@ -1,0 +1,6 @@
+services:
+  workbench:
+    devices:
+      - "${WORKBENCH_VIDEO_DEVICE:-/dev/video0}:/dev/video0"
+    group_add:
+      - "${WORKBENCH_VIDEO_GID:?Set WORKBENCH_VIDEO_GID to the group ID of the host camera device}"

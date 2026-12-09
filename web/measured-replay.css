@@ -1,0 +1,51 @@
+:root {
+  font: 16px/1.55 system-ui, sans-serif;
+  color-scheme: dark;
+  color: #e8eef1;
+  background: #101418;
+  --muted: #b5c4cc;
+  --line: #384650;
+  --accent: #9ae4ae;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+main { max-width: 1140px; margin: auto; padding: clamp(16px, 4vw, 48px); }
+a { color: var(--accent); }
+h1 { font-size: clamp(1.8rem, 4.5vw, 3rem); line-height: 1.1; margin: 18px 0 8px; }
+h2 { font-size: 1.1rem; margin: 0 0 6px; }
+p { margin: 6px 0 12px; color: var(--muted); }
+button, select { font: inherit; color: inherit; background: #25343c; border: 1px solid var(--line);
+  border-radius: 6px; min-height: 44px; padding: 6px 10px; max-width: 100%; }
+button:not(:disabled), summary, select { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(180px, .8fr);
+  gap: 12px; margin: 16px 0; align-items: start; }
+figure, aside, section, details { margin: 0; padding: 14px; border: 1px solid var(--line);
+  border-radius: 10px; background: #192027; min-width: 0; overflow-wrap: anywhere; }
+figcaption { font-weight: 650; margin-bottom: 12px; }
+aside { border-color: #679176; }
+aside h2 { color: var(--accent); }
+img { display: block; width: 100%; height: auto; border-radius: 4px; }
+figure output, aside strong { color: #e8eef1; font-family: ui-monospace, monospace; }
+.crop-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.seek-control { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.seek-control input { width: 100%; min-height: 44px; margin: 0; accent-color: var(--accent); }
+#frame-error:empty { margin: 0; }
+#play[aria-disabled="true"] { opacity: .6; cursor: default; }
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+  max-width: 450px; margin: 12px 0; }
+.tiles button { padding: 4px; }
+.tiles button[aria-current="true"] { border-color: var(--accent); }
+.raw-inspector { max-width: 480px; }
+details { margin-top: 16px; }
+summary { min-height: 30px; font-weight: 650; }
+dt { color: var(--muted); }
+dd { margin: 0 0 10px; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .comparison { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  aside { grid-column: 1 / -1; }
+}
+@media (max-width: 460px) {
+  .comparison { grid-template-columns: minmax(0, 1fr); }
+}

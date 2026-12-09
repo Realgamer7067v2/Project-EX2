@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Measured plate replay · Vision Workbench</title>
+  <link rel="stylesheet" href="/assets/measured-replay.css">
+  <script src="/assets/measured-replay.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <a href="/">← Vision Workbench</a>
+      <h1>Measured plate replay</h1>
+      <p>Inspect the generated crops and recorded CPU OCR from two synthetic cases.</p>
+    </header>
+    <p id="status" role="status">Loading replay…</p>
+    <div id="replay" hidden>
+      <label for="case">Case</label>
+      <select id="case">
+        <option value="recovery">Mixed-smear recovery</option>
+        <option value="severe">Identical severe smear</option>
+      </select>
+      <p id="selection"></p>
+      <div class="comparison" role="group" aria-label="Recorded reconstructions" aria-describedby="selection">
+        <figure>
+          <figcaption>Reconstruction from first 7 crops</figcaption>
+          <img id="first7" width="290" height="82" alt="Reconstruction from the first seven crops">
+          <p><span id="first7-ocr-label"></span> <output id="first7-ocr" aria-labelledby="first7-ocr-label"></output></p>
+        </figure>
+        <figure>
+          <figcaption>Reconstruction from all 36 crops</figcaption>
+          <img id="offline_all" width="290" height="82" alt="Offline reconstruction from all 36 crops">
+          <p><span id="offline_all-ocr-label"></span> <output id="offline_all-ocr" aria-labelledby="offline_all-ocr-label"></output></p>
+        </figure>
+        <aside aria-label="Review verdict">
+          <h2 id="verdict"></h2>
+          <p id="reason"></p>
+          <p>Synthetic truth <strong id="truth"></strong></p>
+        </aside>
+      </div>
+      <section aria-labelledby="raw-title">
+        <h2 id="raw-title">Raw input crops</h2>
+        <p>Generated burst inputs before alignment or fusion. These individual crops have no recorded OCR.</p>
+        <div class="crop-controls">
+          <button id="play" type="button" aria-describedby="inspection-speed">Play</button>
+          <button id="previous" type="button">Previous</button>
+          <label for="frame">Recorded index</label>
+          <select id="frame"></select>
+          <button id="next" type="button">Next</button>
+        </div>
+        <p id="inspection-speed">Slow inspection playback · one crop every 550 ms when ready</p>
+        <div class="seek-control">
+          <label for="seek">Seek raw crops</label>
+          <input id="seek" type="range" min="0" max="35" step="1" value="0">
+        </div>
+        <p id="frame-position"></p>
+        <p id="frame-error" role="status"></p>
+        <div class="tiles" id="thumbnails" aria-label="Nearby crop thumbnails"></div>
+        <img class="raw-inspector" id="raw" width="290" height="82" alt="">
+      </section>
+      <details>
+        <summary>Measurement provenance</summary>
+        <p>Both cases use fusion without a supplied blur kernel.</p>
+        <dl id="provenance"></dl>
+      </details>
+    </div>
+  </main>
+</body>
+</html>
