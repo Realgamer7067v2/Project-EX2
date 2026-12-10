@@ -4,11 +4,15 @@ import argparse
 from contextlib import contextmanager
 import hashlib
 import json
+import os
 from pathlib import Path
 import socket
+import subprocess
+import sys
 import tempfile
 import threading
 import time
+from urllib.request import urlopen
 
 from playwright.sync_api import sync_playwright, expect
 import cv2
@@ -18,8 +22,8 @@ from workbench import arguments, create_app
 
 
 @contextmanager
-def server(profile, bundle):
-    args = ["--device", "cpu", "--profile", str(profile)]
+def server(bundle):
+    args = ["--device", "cpu"]
     if bundle is not None:
         args += ["--measured-plate-replay", str(bundle)]
     sock = socket.socket()
@@ -37,6 +41,50 @@ def server(profile, bundle):
         uv.should_exit = True
         thread.join(5)
         sock.close()
+
+
+@contextmanager
+def replay_only_cli(directory, bundle):
+    cache = directory / "empty-cache"
+    cache.mkdir()
+    guard = directory / "network-guard"
+    guard.mkdir()
+    (guard / "sitecustomize.py").write_text(
+        "import socket\n"
+        "original = socket.socket.connect\n"
+        "def connect(sock, address):\n"
+        "    if sock.family in (socket.AF_INET, socket.AF_INET6) and address[0] != '127.0.0.1':\n"
+        "        raise AssertionError('Unexpected outbound Python connection')\n"
+        "    return original(sock, address)\n"
+        "socket.socket.connect = connect\n"
+    )
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    env = {**os.environ, "HOME": str(cache), "XDG_CACHE_HOME": str(cache),
+           "HF_HOME": str(cache), "TORCH_HOME": str(cache), "PYTHONPATH": str(guard)}
+    script = Path(__file__).resolve().parents[1] / "workbench.py"
+    base = f"http://127.0.0.1:{port}"
+    with subprocess.Popen([sys.executable, str(script), "--replay-only",
+                           "--measured-plate-replay", str(bundle), "--port", str(port)], env=env) as process:
+        try:
+            stop = time.monotonic() + 8
+            while True:
+                assert time.monotonic() < stop and process.poll() is None, "Replay CLI did not start"
+                try:
+                    with urlopen(base, timeout=1) as response:
+                        assert response.status == 200
+                    break
+                except OSError:
+                    time.sleep(0.03)
+            yield base
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+        assert not list(cache.iterdir()), "Replay-only populated its empty cache"
 
 
 def image(page, selector, asset, bundle, report):
@@ -189,6 +237,7 @@ def verify_stale_frame(page, bundle, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path)
+    parser.add_argument("--replay-only", action="store_true", help="Launch the actual replay-only CLI")
     parser.add_argument("--chromium", type=Path, help="Optional existing Chromium executable")
     parser.add_argument("--screenshots", type=Path, help="Optional existing output directory outside Git")
     options = parser.parse_args()
@@ -199,13 +248,28 @@ def main():
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
         # Keep Chromium's process sandbox enabled throughout.
         browser = p.chromium.launch(executable_path=options.chromium, chromium_sandbox=True)
-        profile = Path(temp) / "station.json"
-        with server(profile, bundle) as base:
+        running = replay_only_cli(Path(temp), bundle) if options.replay_only else server(bundle)
+        with running as base:
             for width, touch in ((1440, False), (390, True)):
                 ctx, page, blocked, errors = context(browser, base, width, touch)
                 page.goto(base + "/")
-                entry = page.get_by_role("link", name="Measured plate replay")
-                entry.tap() if touch else entry.press("Enter")
+                if options.replay_only:
+                    expect(page.get_by_role("heading", name="Measured plate replay")).to_be_visible()
+                    expect(page.get_by_role("link", name="Vision Workbench")).to_have_count(0)
+                    assert page.request.get(base + "/api/state").status == 404
+                else:
+                    expect(page.get_by_role("heading", name="Plate recognition")).to_be_visible()
+                    expect(page.get_by_role("img", name="Current plate video frame")).to_be_visible()
+                    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+                    assert page.request.get(base + "/api/labels").status == 404
+                    control = page.get_by_role("button", name="Freeze preview")
+                    control.tap() if touch else control.press("Enter")
+                    expect(page.get_by_role("button", name="Resume preview")).to_be_visible()
+                    resume = page.get_by_role("button", name="Resume preview")
+                    resume.tap() if touch else resume.press("Enter")
+                    expect(control).to_be_visible()
+                    entry = page.get_by_role("link", name="Measured plate replay")
+                    entry.tap() if touch else entry.press("Enter")
                 expect(page.locator("#replay")).to_be_visible()
                 verify_case(page, "recovery", bundle, report)
                 assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
@@ -237,7 +301,7 @@ def main():
                 ctx.close()
                 print(f"{width}px: passed pixels, playback, seeking, delayed responses, focus, reflow and network assertions", flush=True)
         for bundle, expected in ((None, 404), (Path(temp) / "missing", 200)):
-            with server(profile, bundle) as base:
+            with server(bundle) as base:
                 ctx, page, blocked, errors = context(browser, base, 390, True)
                 page.goto(base + "/")
                 assert page.get_by_role("link", name="Measured plate replay").count() == int(expected == 200)

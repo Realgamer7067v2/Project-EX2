@@ -3,7 +3,6 @@ __pycache__/
 .pytest_cache/
 *.py[cod]
 .env*
-workbench-profile.json
 *.onnx
 *.pt
 *.mp4

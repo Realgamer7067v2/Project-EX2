@@ -1,8 +1,8 @@
 services:
   workbench:
     build:
-      target: ${WORKBENCH_GPU_TARGET:-gpu-visual}
-    image: vision-workbench:${WORKBENCH_GPU_TARGET:-gpu-visual}
+      target: ${WORKBENCH_GPU_TARGET:-gpu}
+    image: vision-workbench:${WORKBENCH_GPU_TARGET:-gpu}
     environment:
       NVIDIA_DRIVER_CAPABILITIES: compute,utility
     deploy:

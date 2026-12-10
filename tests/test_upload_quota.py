@@ -16,7 +16,7 @@ def test_upload_quota_preserves_active_clip(tmp_path, monkeypatch, limit):
     local = tmp_path / "local.avi"
     local.write_bytes(b"operator file")
     app = workbench.create_app(workbench.arguments(
-        ["--device", "cpu", "--video", str(local), "--profile", str(tmp_path / "profile.json")]))
+        ["--device", "cpu", "--video", str(local)]))
     with TestClient(app, base_url="http://localhost") as client:
         def upload(name, data=b"abc"):
             return client.post("/api/upload", files={"file": (name, data)})
@@ -41,16 +41,13 @@ def test_upload_quota_preserves_active_clip(tmp_path, monkeypatch, limit):
     assert local.read_bytes() == b"operator file"
 
 
-def test_clear_inactive_protects_benchmark_capture_and_current(tmp_path, monkeypatch):
+def test_clear_inactive_protects_capture_and_current(monkeypatch):
     from pathlib import Path
     from threading import Event
     import time
 
-    from compare import demo_setup
-    from profiles import Profile
 
     capture_started, release_capture = Event(), Event()
-    benchmark_started, release_benchmark = Event(), Event()
     observed = []
 
     def frames(studio, source, session):
@@ -60,32 +57,15 @@ def test_clear_inactive_protects_benchmark_capture_and_current(tmp_path, monkeyp
             observed.append(Path(source.value).read_bytes())
         yield from ()
 
-    def benchmark(video, *args, **kwargs):
-        benchmark_started.set()
-        release_benchmark.wait(5)
-        observed.append(Path(video).read_bytes())
-        return {}
-
     monkeypatch.setattr(workbench.Workbench, "frames", frames)
-    monkeypatch.setattr(workbench, "run_comparison", benchmark)
-    profile = tmp_path / "profile.json"
-    groups, roi, line = demo_setup()
-    Profile(profile).save({group.name: group for group in groups}, roi, line)
-    app = workbench.create_app(workbench.arguments(["--device", "cpu", "--profile", str(profile)]))
+    monkeypatch.setattr(workbench.Workbench, "prepare_ocr", lambda *args: None)
+    app = workbench.create_app(workbench.arguments(["--device", "cpu"]))
     with TestClient(app, base_url="http://localhost") as client:
         try:
             assert client.post("/api/upload", files={"file": ("first.avi", b"one")}).is_success
             assert capture_started.wait(2)
-            assert client.post("/api/benchmark", json={"max_frames": 12}).is_success
-            assert benchmark_started.wait(2)
             assert client.post("/api/upload", files={"file": ("second.avi", b"two")}).is_success
             url = "/api/uploads/inactive"
-            assert client.delete(url).status_code == 409
-            release_benchmark.set()
-            deadline = time.monotonic() + 2
-            while client.get("/api/state").json()["comparison"]["status"] == "running":
-                assert time.monotonic() < deadline
-                time.sleep(0.01)
             assert client.delete(url).json() == {"removed": 0}
             release_capture.set()
             studio = app.state.studio
@@ -99,7 +79,6 @@ def test_clear_inactive_protects_benchmark_capture_and_current(tmp_path, monkeyp
                 time.sleep(0.01)
             assert client.delete(url).json() == {"removed": 1}
             assert [path.read_bytes() for path in studio.uploads.iterdir()] == [b"two"]
-            assert observed == [b"one", b"one"]
+            assert observed == [b"one"]
         finally:
             release_capture.set()
-            release_benchmark.set()

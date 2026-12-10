@@ -6,7 +6,7 @@ import re
 from typing import Literal
 
 from fastapi import HTTPException
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 
@@ -106,17 +106,32 @@ def load_replay(root):
     return manifest.model_dump(), images
 
 
-def install_replay(app, root, web):
+def install_replay(app, root, web, *, replay_only=False):
     try:
         manifest, images = load_replay(root)
     except (OSError, ValueError):
         manifest, images = None, {}
 
+    headers = {
+        "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'"
+    }
+
     @app.get("/measured-plate-replay")
     def replay_page():
-        return FileResponse(web / "measured-replay.html", headers={
-            "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'"
-        })
+        page = web / "measured-replay.html"
+        if replay_only:
+            html = page.read_text(encoding="utf-8")
+            return HTMLResponse(html.replace('<a href="/">← Vision Workbench</a>', ''), headers=headers)
+        return FileResponse(page, headers=headers)
+
+    if replay_only:
+        app.add_api_route("/", replay_page, methods=["GET"])
+
+        @app.get("/assets/{name}")
+        def replay_static(name: str):
+            if name not in {"measured-replay.js", "measured-replay.css"}:
+                raise HTTPException(404, "Replay asset unavailable.")
+            return FileResponse(web / name)
 
     @app.get("/api/measured-replay")
     def replay_manifest():

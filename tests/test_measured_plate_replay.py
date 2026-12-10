@@ -12,11 +12,12 @@ import pytest
 
 from export_measured_plate_replay import export
 from plate_long_burst_demo import WorkbenchCCT, fixture
+import workbench
 from workbench import arguments, create_app
 
 
 def station(tmp_path, bundle=None):
-    options = ["--device", "cpu", "--profile", str(tmp_path / "station.json")]
+    options = ["--device", "cpu"]
     if bundle is not None:
         options += ["--measured-plate-replay", str(bundle)]
     return TestClient(create_app(arguments(options)), base_url="http://localhost")
@@ -31,6 +32,56 @@ def test_replay_is_opt_in_and_missing_bundle_does_not_disable_dashboard(tmp_path
         assert client.get("/api/measured-replay").status_code == 503
         assert client.get("/health/live").is_success
         assert client.get("/api/state").json()["kind"] == "demo"
+
+
+def forbid_station(monkeypatch):
+    def unexpected(*args, **kwargs):
+        pytest.fail("Replay-only must not construct a station, open capture, or load a model.")
+
+    for name in ("Workbench", "CPUReader"):
+        monkeypatch.setattr(workbench, name, unexpected)
+    monkeypatch.setattr(workbench.plate_poc, "Models", unexpected)
+    monkeypatch.setattr(cv2, "VideoCapture", unexpected)
+
+
+@pytest.mark.parametrize("malformed", [False, True])
+def test_replay_only_has_no_station_or_fallback(tmp_path, monkeypatch, malformed):
+    forbid_station(monkeypatch)
+    bundle = tmp_path / "bundle"
+    if malformed:
+        bundle.mkdir()
+        (bundle / "manifest.json").write_text("invalid")
+    args = arguments(["--replay-only", "--measured-plate-replay", str(bundle)])
+    with TestClient(create_app(args), base_url="http://localhost") as client:
+        page = client.get("/")
+        assert page.is_success
+        assert "<h1>Measured plate replay</h1>" in page.text
+        assert "← Vision Workbench" not in page.text
+        assert "connect-src 'self'" in page.headers["Content-Security-Policy"]
+        assert client.get("/measured-plate-replay").text == page.text
+        assert client.get("/api/measured-replay").status_code == 503
+        assert "Generate a valid bundle" in client.get("/api/measured-replay").json()["detail"]
+        assert client.get("/api/measured-replay/image/recovery-raw-00").status_code == 404
+        for path in ("/api/state", "/health/ready", "/assets/index.html", "/assets/app.js"):
+            assert client.get(path).status_code == 404
+        assert client.post("/api/source", json={}).status_code == 404
+        assert client.get("/assets/measured-replay.js").is_success
+        assert client.get("/", headers={"Host": "external.invalid"}).status_code == 400
+
+
+@pytest.mark.parametrize(("opts", "message"), [
+    ([], "requires --measured-plate-replay"),
+    (["--camera", "0"], "cannot be combined with --camera or --video"),
+    (["--video", "clip.avi"], "cannot be combined with --camera or --video"),
+    (["--host", "0.0.0.0"], "requires loopback"),
+    (["--preflight"], "cannot be combined"),
+    (["--background-plate-review"], "cannot be combined"),
+])
+def test_replay_only_rejects_incompatible_options(opts, message, capsys):
+    bundle = ["--measured-plate-replay", "bundle"] if opts else []
+    with pytest.raises(SystemExit, match="2"):
+        arguments(["--replay-only", *bundle, *opts])
+    assert message in capsys.readouterr().err
 
 
 def test_exported_replay_serves_real_pixels_and_rejects_unlisted_assets(tmp_path, monkeypatch):
@@ -79,6 +130,15 @@ def test_exported_replay_serves_real_pixels_and_rejects_unlisted_assets(tmp_path
         (bundle / "unlisted.png").write_bytes(result.content)
         assert client.get("/api/measured-replay/image/unlisted").status_code == 404
         assert client.get("/api/measured-replay/image/%2e%2e%2fmanifest.json").status_code == 404
+
+    with monkeypatch.context() as replay_only:
+        forbid_station(replay_only)
+        args = arguments(["--replay-only", "--measured-plate-replay", str(bundle)])
+        with TestClient(create_app(args), base_url="http://localhost") as client:
+            assert client.get("/api/measured-replay").json() == report
+            for asset in report["images"]:
+                data = client.get(f"/api/measured-replay/image/{asset}").content
+                assert hashlib.sha256(data).hexdigest() == report["images"][asset]
 
     # A malicious manifest cannot cause a path outside the bundle to be read.
     path = bundle / "manifest.json"

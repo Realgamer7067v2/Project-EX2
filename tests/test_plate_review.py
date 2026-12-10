@@ -32,7 +32,7 @@ def test_confirmed_results_do_not_enter_recovery():
     assert background[0]["status"] == "confirmed"
 
 
-def test_background_review_order_overload_and_session_fencing(tmp_path, monkeypatch):
+def test_background_review_order_overload_and_session_fencing(monkeypatch):
     started, release = Event(), Event()
     finished = Event()
 
@@ -50,8 +50,7 @@ def test_background_review_order_overload_and_session_fencing(tmp_path, monkeypa
     monkeypatch.setattr("workbench.CPUReader", lambda model: object())
     monkeypatch.setattr(plate_review, "fuse_crops", lambda crops: crops[0].image)
     monkeypatch.setattr(plate_review, "read_crop", slow_read)
-    args = arguments(["--device", "cpu", "--background-plate-review",
-                      "--profile", str(tmp_path / "profile.json")])
+    args = arguments(["--device", "cpu", "--background-plate-review"])
     app = create_app(args)
     with TestClient(app, base_url="http://localhost") as client:
         studio = app.state.studio

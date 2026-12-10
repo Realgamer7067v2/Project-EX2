@@ -1,7 +1,6 @@
 **
 !Dockerfile
 !requirements.txt
-!requirements-visual.txt
 !*.py
 !web/
 !web/**

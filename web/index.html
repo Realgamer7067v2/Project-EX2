@@ -4,157 +4,56 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Vision Workbench</title>
+  <title>Vision Workbench · Plate recognition</title>
+  <link rel="stylesheet" href="/assets/measured-replay.css">
   <link rel="stylesheet" href="/assets/style.css">
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
-  <header class="site-head">
-    <div class="brand">
-      <span class="brand-icon" aria-hidden="true"><i></i></span>
-      <h1>Vision Workbench</h1>
-    </div>
-    <!-- measured-replay-entry -->
-    <span class="runtime" id="device">Local inference</span>
-  </header>
   <main>
-    <section class="sourcebar panel" aria-label="Video source">
-      <div class="source-info">
-        <span class="source-dot" id="source-dot"></span>
-        <div><h2 id="source-name">Factory demo</h2><small id="source-status" role="status">Starting</small></div>
-      </div>
-      <div class="source-actions">
-        <button id="demo" type="button">Factory demo</button>
-        <label class="button" for="video-file">Open video</label>
-        <button id="clear-uploads" type="button">Clear inactive uploads</button>
-        <input id="video-file" type="file" accept="video/*,.mkv,.ts" class="visually-hidden">
-        <button id="camera" type="button">Connect camera</button>
-      </div>
-    </section>
-    <form class="camera-form panel" id="camera-form" hidden>
-      <label for="camera-address">Camera index or stream URL</label>
-      <input id="camera-address" required value="0" maxlength="2048" spellcheck="false">
-      <button type="submit" class="primary">Connect</button>
-      <button type="button" id="close-camera">Cancel</button>
-    </form>
-    <div id="notice" class="notice" role="status" hidden></div>
-
-    <div class="workspace">
-      <div class="main-stack">
-        <section class="viewer panel" aria-label="Camera preview">
-          <div class="section-bar">
-            <h2>Preview</h2>
-            <div class="annotation-actions">
-              <button id="freeze" type="button" class="primary" disabled>Add example</button>
-              <button id="wrong" type="button" disabled>Wrong part</button>
-              <button id="set-roi" type="button" disabled>Search region</button>
-              <button id="set-line" type="button" disabled>Counting line</button>
-            </div>
-          </div>
-          <div class="viewport" id="viewport">
-            <div class="image-layer" id="image-layer">
-              <img id="frame" alt="Video frame with object tracking boxes" draggable="false" hidden>
-              <div id="selection" class="selection" hidden></div>
-            </div>
-            <p id="frame-placeholder">Waiting for a frame</p>
-          </div>
-          <form class="selection-form" id="example-form" hidden>
-            <p id="selection-help">Draw a tight rectangle around one object in the preview.</p>
-            <div class="example-fields">
-              <label for="example-name" class="visually-hidden">Custom class name</label>
-              <input id="example-name" list="class-names" maxlength="40" placeholder="Class name, e.g. Mounting plate" required>
-              <datalist id="class-names"></datalist>
-              <label for="line-direction" class="visually-hidden">Count direction</label>
-              <select id="line-direction" hidden>
-                <option value="both">Both directions</option>
-                <option value="negative_to_positive">− to +</option>
-                <option value="positive_to_negative">+ to −</option>
-              </select>
-              <button id="save-example" class="primary" type="submit" disabled>Save example</button>
-              <button type="button" id="cancel-example">Resume</button>
-            </div>
-          </form>
-          <div class="viewer-foot">
-            <div class="legend">
-              <span><i class="general"></i> General</span>
-              <span><i class="focus"></i> Focus class</span>
-              <span><i class="custom"></i> Custom</span>
-              <span><i class="plate"></i> Plate</span>
-            </div>
-            <span id="frame-metrics">—</span>
-          </div>
-        </section>
-        <section class="panel event-panel" aria-label="Detection events">
-          <div class="section-bar">
-            <h2>Recent events</h2>
-            <div class="event-actions">
-              <select id="event-filter" aria-label="Filter events">
-                <option value="">All events</option><option value="custom">Custom objects</option>
-                <option value="general">General objects</option><option value="plate">Plate reads</option><option value="crossing">Line crossings</option>
-              </select>
-              <a class="button" id="shift-export" href="/api/shifts.csv" download hidden>Shift totals CSV</a>
-              <a class="button" href="/api/events" download>Export JSONL</a>
-            </div>
-          </div>
-          <div class="event-body" id="events"><p class="empty">Events appear when tracking confirms an object or plate.</p></div>
-        </section>
-        <section class="panel benchmark-panel" aria-label="Replay comparison">
-          <div class="section-bar">
-            <h2>Replay comparison</h2>
-            <button id="benchmark-cancel" type="button" hidden>Cancel benchmark</button>
-            <button id="benchmark-start" type="button" disabled>Run benchmark</button>
-          </div>
-          <div class="benchmark-body">
-            <div class="benchmark-inputs">
-              <label>Frames <input id="benchmark-frames" type="number" min="12" max="1800" value="120"></label>
-              <label>Labels JSON <input id="benchmark-labels" type="file" accept=".json,application/json"></label>
-            </div>
-            <p class="empty" id="benchmark-status" role="status"></p>
-            <div id="benchmark-results"></div>
-          </div>
-        </section>
-      </div>
-
-      <aside class="sidebar">
-        <section class="panel card">
-          <h2>Tracking layers</h2>
-          <label class="toggle-row"><span><i class="general"></i> General objects</span><input type="checkbox" id="layer-general" role="switch"></label>
-          <label class="toggle-row"><span><i class="custom"></i> Custom classes</span><input type="checkbox" id="layer-custom" role="switch"></label>
-          <label class="toggle-row"><span><i class="plate"></i> Plate OCR</span><input type="checkbox" id="layer-plates" role="switch"></label>
-          <div id="layer-errors" class="layer-errors" hidden></div>
-          <div class="focus-fields">
-            <label for="custom-mode">Custom detector</label>
-            <select id="custom-mode">
-              <option value="template">Template</option>
-              <option value="visual">Visual examples</option>
-            </select>
-            <small id="visual-setup" hidden>Enable the optional visual environment to use YOLOE.</small>
-            <label for="focus-class">Focus general class</label>
-            <select id="focus-class"><option value="">All classes</option></select>
-            <label class="checkbox-line"><input type="checkbox" id="show-other" checked> Show other general classes</label>
-          </div>
-        </section>
-        <section class="panel card">
-          <div class="card-title"><h2>Custom classes</h2><span id="class-total">0</span></div>
-          <div id="classes"><p class="empty">Use <strong>Add example</strong> to name an object and find others that look like it.</p></div>
-        </section>
-        <section class="panel card">
-          <h2>Conveyor</h2>
-          <div class="count-row"><span>Counted crossings</span><strong id="line-count">0</strong></div>
-          <div id="line-detail" class="empty">Draw a line across the belt to count passing parts.</div>
-          <div class="conveyor-actions">
-            <button id="clear-roi" type="button" hidden>Clear region</button>
-            <button id="clear-line" type="button" hidden>Clear line</button>
-          </div>
-        </section>
-        <section class="panel card counts-card">
-          <h2>Visible now</h2>
-          <div class="count-row"><span>General objects</span><strong id="count-general">0</strong></div>
-          <div class="count-row"><span>Custom objects</span><strong id="count-custom">0</strong></div>
-          <div class="count-row"><span>Plates</span><strong id="count-plates">0</strong></div>
-        </section>
-      </aside>
+    <header>
+      <p class="eyebrow">Vision Workbench</p>
+      <h1>Plate recognition</h1>
+      <!-- measured-replay-entry -->
+    </header>
+    <div class="station">
+      <section aria-labelledby="preview-title">
+        <div class="section-title">
+          <h2 id="preview-title">Preview</h2>
+          <button id="freeze" type="button" disabled>Freeze preview</button>
+        </div>
+        <div class="screen"><img id="preview" alt="Current plate video frame" hidden></div>
+        <p id="source-status" role="status">Starting preview…</p>
+        <p id="message"></p>
+      </section>
+      <section aria-labelledby="input-title">
+        <h2 id="input-title">Video source</h2>
+        <form id="upload">
+          <label for="file">Recorded video</label>
+          <input id="file" name="file" type="file" accept="video/*,.mkv,.avi,.ts" required>
+          <label class="check"><input id="loop" type="checkbox"> Loop video</label>
+          <button type="submit">Open video</button>
+        </form>
+        <form id="camera">
+          <label for="camera-source">Camera index or stream URL</label>
+          <input id="camera-source" name="source" placeholder="0" required maxlength="2048" autocomplete="off">
+          <button type="submit">Connect camera</button>
+        </form>
+        <div class="actions">
+          <button id="demo" type="button">Load synthetic demo</button>
+          <button id="clear" type="button">Clear inactive uploads</button>
+        </div>
+        <p id="action-status" role="status"></p>
+      </section>
     </div>
+    <section class="reads" aria-labelledby="reads-title">
+      <div class="section-title">
+        <h2 id="reads-title">Recent plate reads</h2>
+        <a href="/api/events" download>Export JSONL</a>
+      </div>
+      <p id="empty">No plate reads in this source.</p>
+      <ul id="events"></ul>
+    </section>
   </main>
 </body>
 </html>
