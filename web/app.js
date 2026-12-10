@@ -37,6 +37,14 @@ function render(state) {
   const detail = state.layer_errors.plates || state.message ||
     (state.kind === "demo" ? "Generated preview. OCR is off until you open a video or connect a camera." : "");
   el("message").textContent = detail;
+  const analysis = state.kind === "analysis";
+  const total = state.stats.estimated_total;
+  const count = state.stats.frame ?? 0;
+  el("analysis-controls").hidden = !analysis;
+  el("analysis-progress").textContent = total
+    ? `${count} frames analyzed · estimated ${total} total`
+    : `${count} frames analyzed`;
+  el("cancel-analysis").disabled = !["Starting", "Loading detector and OCR", "Running"].includes(state.status);
   const items = [...state.events].reverse().map((event) => {
     const row = document.createElement("li");
     const review = event.recovery_candidate;
@@ -104,10 +112,19 @@ el("camera").addEventListener("submit", (event) => {
   event.preventDefault();
   selectSource("camera", el("camera-source").value);
 });
+el("analyze").addEventListener("change", () => {
+  const analyze = el("analyze").checked;
+  if (analyze) el("loop").checked = false;
+  el("loop").disabled = analyze;
+});
+el("cancel-analysis").addEventListener("click", () => action(async () => {
+  render(await (await request(`/api/analysis?session=${session}`, "DELETE")).json());
+}));
 el("upload").addEventListener("submit", (event) => {
   event.preventDefault();
   action(async () => {
-    const response = await request(`/api/upload?loop=${el("loop").checked}`, "POST", new FormData(el("upload")));
+    const params = new URLSearchParams({loop: el("loop").checked, analyze: el("analyze").checked});
+    const response = await request(`/api/upload?${params}`, "POST", new FormData(el("upload")));
     render(await response.json());
   });
 });

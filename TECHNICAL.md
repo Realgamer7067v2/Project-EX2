@@ -7,6 +7,17 @@ path for frame-index evidence. A camera reconnect starts a new tracking
 session. The CLI also supports optional vehicle association as context
 for plates. The dashboard processes plate boxes only.
 
+**Analyze every frame** bypasses the mailbox for one uploaded file.
+The existing worker runs the same sequential decoder, timestamps, plate
+pipeline and evidence recording as the offline CLI. Its preview is
+throttled independently of inference. Source switches and cancellation
+fence publication. The temporary upload is removed when analysis exits.
+Frame totals are decoder estimates and may be absent. When OpenCV reports
+end of input without a usable frame count, it cannot always distinguish
+clean EOF from a damaged tail. Limits and recognizable early stops do
+not flush unfinished tracks. Analysis uses the offline fusion behavior
+and never promotes a review candidate.
+
 The detector provides candidate boxes. The tracker groups overlapping
 observations. Crops below 48 pixels wide or 12 pixels high are skipped by
 default, and a contrast/sharpness gate rejects weak crops before OCR.

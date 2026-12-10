@@ -25,12 +25,18 @@
         <div class="screen"><img id="preview" alt="Current plate video frame" hidden></div>
         <p id="source-status" role="status">Starting preview…</p>
         <p id="message"></p>
+        <div class="actions" id="analysis-controls" hidden>
+          <p id="analysis-progress"></p>
+          <button id="cancel-analysis" type="button">Cancel analysis</button>
+        </div>
       </section>
       <section aria-labelledby="input-title">
         <h2 id="input-title">Video source</h2>
         <form id="upload">
           <label for="file">Recorded video</label>
           <input id="file" name="file" type="file" accept="video/*,.mkv,.avi,.ts" required>
+          <label class="check"><input id="analyze" type="checkbox" aria-describedby="analysis-hint"> Analyze every frame</label>
+          <p id="analysis-hint">Slower, complete frame sampling for recorded videos. Runs once.</p>
           <label class="check"><input id="loop" type="checkbox"> Loop video</label>
           <button type="submit">Open video</button>
         </form>
