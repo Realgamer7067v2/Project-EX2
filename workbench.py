@@ -112,7 +112,13 @@ class Workbench:
             events = list(self.events)[-18:]
             if self.plate_reviews:
                 events = sorted([*events, *self.plate_reviews], key=lambda event: event["at"])[-18:]
-            return {"source": self.source.name, "kind": self.source.kind, "session": self.session,
+            if self.source.kind == "demo":
+                ocr_status = "off"
+            elif "plates" in self.errors:
+                ocr_status = "unavailable"
+            else:
+                ocr_status = "ready" if self.plate_model is not None else "loading"
+            return {"ocr_status": ocr_status, "source": self.source.name, "kind": self.source.kind, "session": self.session,
                     "status": self.status, "message": self.message, "stats": dict(self.stats),
                     "layer_errors": dict(self.errors), "events": events, "device": self.args.device}
 
@@ -303,13 +309,11 @@ class Workbench:
             "--plate-model", self.args.plate_model, "--ocr-model", self.args.ocr_model,
         ])
         if self.plate_model is None:
-            self.set_status(session, "Loading detector and OCR")
             try:
                 self.plate_model = plate_poc.Models(plate_args)
             except Exception as error:
                 self.layer_error(session, "plates", error)
                 return
-            self.set_status(session, "Running")
 
         return plate_args
 
@@ -382,11 +386,6 @@ class Workbench:
                 self.stats = {**stats, "frame": count, "source_frame": index,
                               "source_to_preview_ms": round(1000 * (self.last_frame_at - stamp), 1),
                               "preview_ms": round(1000 * (time.perf_counter() - start), 1)}
-
-    def set_status(self, session, message):
-        with self.lock:
-            if session == self.session:
-                self.status = message
 
     def layer_error(self, session, layer, error):
         with self.lock:

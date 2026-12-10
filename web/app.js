@@ -34,9 +34,14 @@ function render(state) {
   }
   const status = `${state.source} · ${state.status}`;
   if (el("source-status").textContent !== status) el("source-status").textContent = status;
-  const detail = state.layer_errors.plates || state.message ||
-    (state.kind === "demo" ? "Generated preview. OCR is off until you open a video or connect a camera." : "");
-  el("message").textContent = detail;
+  const ocrStatus = {
+    off: "Generated preview. OCR is off until you open a video or connect a camera.",
+    loading: "Loading detector and OCR…",
+    ready: "Plate OCR ready.",
+    unavailable: `Plate OCR unavailable. ${state.layer_errors.plates} Check the local models and device, then reopen the video or reconnect the camera to retry.`,
+  }[state.ocr_status] ?? "";
+  if (el("ocr-status").textContent !== ocrStatus) el("ocr-status").textContent = ocrStatus;
+  el("message").textContent = state.message;
   const items = [...state.events].reverse().map((event) => {
     const row = document.createElement("li");
     const review = event.recovery_candidate;
