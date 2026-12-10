@@ -32,7 +32,8 @@ redistribution. The repository includes no weights.
 ## Measured plate replay
 
 The replay presents two deterministic generated cases with recorded CPU
-OCR, exact crop stepping, seeking and slow playback. It works without
+OCR, exact crop stepping, seeking and slow playback. Use the case buttons
+to switch directly between recovery and severe smear. It works without
 camera access, a model cache, or inference once the bundle exists.
 
 To prepare the bundle, place the official CCT ONNX and YAML files together.

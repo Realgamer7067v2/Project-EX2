@@ -17,11 +17,14 @@
     </header>
     <p id="status" role="status">Loading replay…</p>
     <div id="replay" hidden>
-      <label for="case">Case</label>
-      <select id="case">
-        <option value="recovery">Mixed-smear recovery</option>
-        <option value="severe">Identical severe smear</option>
-      </select>
+      <div class="case-controls" role="group" aria-label="Recorded synthetic cases">
+        <button type="button" data-case="recovery" aria-pressed="true">
+          <span class="case-marker" aria-hidden="true">✓</span> Mixed-smear recovery
+        </button>
+        <button type="button" data-case="severe" aria-pressed="false">
+          <span class="case-marker" aria-hidden="true">✓</span> Identical severe smear
+        </button>
+      </div>
       <p id="selection"></p>
       <div class="comparison" role="group" aria-label="Recorded reconstructions" aria-describedby="selection">
         <figure>

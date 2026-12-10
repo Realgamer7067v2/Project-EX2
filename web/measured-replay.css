@@ -19,6 +19,10 @@ button, select { font: inherit; color: inherit; background: #25343c; border: 1px
   border-radius: 6px; min-height: 44px; padding: 6px 10px; max-width: 100%; }
 button:not(:disabled), summary, select { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.case-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.case-controls button[aria-pressed="true"] { border-color: var(--accent); }
+.case-marker { display: inline-block; width: 1.15em; visibility: hidden; }
+.case-controls button[aria-pressed="true"] .case-marker { visibility: visible; }
 .comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(180px, .8fr);
   gap: 12px; margin: 16px 0; align-items: start; }
 figure, aside, section, details { margin: 0; padding: 14px; border: 1px solid var(--line);

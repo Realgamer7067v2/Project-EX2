@@ -209,7 +209,27 @@ def verify_playback(page, touch, bundle, report):
     expect(position).to_contain_text("recorded index 9")
 
 
-def verify_stale_frame(page, bundle, report):
+def pick_case(page, name, touch=False, key=None):
+    labels = {"recovery": "Mixed-smear recovery", "severe": "Identical severe smear"}
+    selected = page.get_by_role("button", name=labels[name], exact=True)
+    other = page.get_by_role("button", name=next(label for case, label in labels.items() if case != name))
+    if key:
+        selected.press(key)
+        expect(selected).to_be_focused()
+    elif touch:
+        selected.tap()
+    else:
+        selected.click()
+        expect(selected).to_be_focused()
+    expect(selected).to_have_attribute("aria-pressed", "true")
+    expect(other).to_have_attribute("aria-pressed", "false")
+    expect(selected.locator(".case-marker")).to_be_visible()
+    expect(other.locator(".case-marker")).to_be_hidden()
+    expect(page.locator("#play")).to_have_text("Play")
+    expect(page.locator("#frame")).to_have_value("0")
+
+
+def verify_stale_frame(page, bundle, report, touch):
     delayed = []
     page.route("**/image/recovery-raw-20", lambda route: delayed.append(route))
     page.locator("#frame").select_option("20")
@@ -220,7 +240,7 @@ def verify_stale_frame(page, bundle, report):
         page.wait_for_timeout(20)
     expect(page.locator("#frame-position")).to_contain_text("recorded index 9")
     expect(page.locator("#raw")).to_have_attribute("src", "/api/measured-replay/image/recovery-raw-09")
-    page.locator("#case").select_option("severe")
+    pick_case(page, "severe", touch=touch, key=None if touch else "Space")
     verify_case(page, "severe", bundle, report)
     delayed[0].fulfill(path=bundle / "recovery-raw-20.png")
     page.wait_for_timeout(150)
@@ -284,7 +304,7 @@ def main():
                 expect(page.locator("#frame")).to_be_focused()
                 image(page, "#raw", "recovery-raw-02", bundle, report)
                 verify_playback(page, touch, bundle, report)
-                verify_stale_frame(page, bundle, report)
+                verify_stale_frame(page, bundle, report, touch)
                 page.locator("#frame").select_option("34")
                 page.locator("#next").tap() if touch else page.locator("#next").press("Enter")
                 expect(page.locator("#next")).to_be_disabled()
@@ -292,7 +312,16 @@ def main():
                 image(page, "#raw", "severe-raw-35", bundle, report)
                 if touch and options.screenshots:
                     page.screenshot(path=options.screenshots / "measured-replay-mobile.png", full_page=True)
-                page.locator("#case").select_option("recovery")
+                if touch:
+                    pick_case(page, "recovery", touch=True)
+                    verify_case(page, "recovery", bundle, report)
+                    pick_case(page, "severe", key="Space")
+                    verify_case(page, "severe", bundle, report)
+                page.locator("#frame").select_option("5")
+                expect(page.locator("#frame-position")).to_contain_text("recorded index 5")
+                page.locator("#play").press("Enter")
+                expect(page.locator("#play")).to_have_text("Pause")
+                pick_case(page, "recovery", key="Enter")
                 verify_case(page, "recovery", bundle, report)
                 assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
                 assert not blocked and not errors, (blocked, errors)
@@ -312,6 +341,7 @@ def main():
                 if expected == 200:
                     expect(page.get_by_role("status")).to_contain_text("Measured replay unavailable")
                     expect(page.locator("#replay")).to_be_hidden()
+                    assert page.get_by_role("button", name="Mixed-smear recovery").count() == 0
                     assert not asset_requests
                     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
                 assert not blocked and not errors, (blocked, errors)
