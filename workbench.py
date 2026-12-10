@@ -32,6 +32,10 @@ WEB = Path(__file__).resolve().parent / "web"
 MAX_UPLOAD = 250 * 1024 * 1024
 MAX_UPLOAD_STORAGE = 1024 * 1024 * 1024
 MAX_UPLOAD_FILES = 32
+MAX_ANALYSIS_FRAMES = 3_600
+MAX_ANALYSIS_SECONDS = 120
+MAX_ANALYSIS_WALL_SECONDS = 180
+MAX_ANALYSIS_PIXELS = 1_920 * 1_080
 
 
 @dataclass
@@ -92,6 +96,8 @@ class Workbench:
         with self.lock:
             if self.feed is not None:
                 self.feed.close(cancel=True)
+            if self.source.kind == "analysis" and self.session not in self.capture_paths:
+                Path(self.source.value).unlink(missing_ok=True)
             self.source = source
             self.session += 1
             self.status = "Starting"
@@ -112,7 +118,13 @@ class Workbench:
             events = list(self.events)[-18:]
             if self.plate_reviews:
                 events = sorted([*events, *self.plate_reviews], key=lambda event: event["at"])[-18:]
-            return {"source": self.source.name, "kind": self.source.kind, "session": self.session,
+            if self.source.kind == "demo":
+                ocr_status = "off"
+            elif "plates" in self.errors:
+                ocr_status = "unavailable"
+            else:
+                ocr_status = "ready" if self.plate_model is not None else "loading"
+            return {"ocr_status": ocr_status, "source": self.source.name, "kind": self.source.kind, "session": self.session,
                     "status": self.status, "message": self.message, "stats": dict(self.stats),
                     "layer_errors": dict(self.errors), "events": events, "device": self.args.device}
 
@@ -148,7 +160,7 @@ class Workbench:
     def health(self):
         with self.lock:
             age = None if self.last_frame_at is None else time.monotonic() - self.last_frame_at
-            finished = self.status == "Finished" and self.source.kind == "video"
+            finished = self.status == "Finished" and self.source.kind in ("video", "analysis")
             ready = self.worker.is_alive() and (
                 finished or (self.status == "Running" and age is not None and age < 5)
             )
@@ -184,6 +196,8 @@ class Workbench:
                         self.source_change.clear()
                         self.status = "Reconnecting"
                         self.message = "Camera disconnected. Tracking restarts on reconnection."
+                    elif source.kind == "analysis" and self.status == "Cancelling":
+                        self.status = "Cancelled"
                     else:
                         self.status = "Source error"
                         self.message = str(error)
@@ -193,7 +207,7 @@ class Workbench:
                     continue
             else:
                 with self.lock:
-                    if not self.interrupted(session):
+                    if not self.interrupted(session) and source.kind != "analysis":
                         self.status = "Finished"
             if not self.interrupted(session):
                 self.source_change.wait()
@@ -264,6 +278,9 @@ class Workbench:
             feed.close()
 
     def run_source(self, source, session):
+        if source.kind == "analysis":
+            self.run_analysis(source, session)
+            return
         feed = LatestFrames()
         with self.lock:
             if self.interrupted(session):
@@ -290,6 +307,103 @@ class Workbench:
             for worker in workers[1:]:
                 worker.join(timeout=0.5)
 
+    def cancel_analysis(self, session):
+        with self.lock:
+            if (self.interrupted(session) or self.source.kind != "analysis"
+                    or self.status not in {"Starting", "Running"}):
+                return False
+            self.status = "Cancelling"
+            self.message = "Waiting for the current decode or inference call to return."
+            self.events.clear()
+            return True
+
+    def analysis_stopped(self, session):
+        with self.lock:
+            return self.interrupted(session) or self.status == "Cancelling"
+
+    def run_analysis(self, source, session):
+        path = Path(source.value)
+        with self.lock:
+            if self.interrupted(session):
+                return
+            self.capture_paths[session] = path
+        status, message = "Cancelled", "Analysis stopped."
+        try:
+            if not self.analysis_stopped(session):
+                status, message = self.analyze_file(path, session)
+        finally:
+            with self.lock:
+                self.capture_paths.pop(session, None)
+                path.unlink(missing_ok=True)
+        with self.lock:
+            if self.interrupted(session):
+                return
+            if self.status == "Cancelling":
+                self.status, self.message = "Cancelled", "Analysis stopped. Partial decisions were discarded."
+            else:
+                self.status, self.message = status, message
+
+    def analyze_file(self, path, session):
+        started = time.monotonic()
+        capture = cv2.VideoCapture(str(path))
+        try:
+            if not capture.isOpened():
+                return "Source error", "Could not open the video file. Try an H.264 MP4."
+            fps = capture.get(cv2.CAP_PROP_FPS)
+            if not math.isfinite(fps) or fps <= 0:
+                fps = 30
+            total = capture.get(cv2.CAP_PROP_FRAME_COUNT)
+            expected = int(total) if math.isfinite(total) and total >= 1 else None
+            args = self.prepare_ocr(session)
+            if args is None:
+                return "Model unavailable", "The plate detector or OCR could not start."
+            args.vote_evidence = True
+
+            def emit_plate(event):
+                with self.lock:
+                    if not self.analysis_stopped(session):
+                        self.event(session, "plate", session_id=session, **event)
+
+            pipeline = plate_poc.Pipeline(args, self.plate_model, emit_plate)
+            self.set_status(session, "Running")
+            last = None
+            last_preview = 0.0
+            with closing(plate_poc.read_video(capture, fps)) as frames:
+                while not self.analysis_stopped(session):
+                    packet = next(frames, None)
+                    if packet is None or self.analysis_stopped(session):
+                        break
+                    index, now, stamp, frame = packet
+                    elapsed = 0 if last is None else now - first_time
+                    if (index >= MAX_ANALYSIS_FRAMES or elapsed >= MAX_ANALYSIS_SECONDS
+                            or index / fps >= MAX_ANALYSIS_SECONDS
+                            or time.monotonic() - started >= MAX_ANALYSIS_WALL_SECONDS
+                            or frame.shape[0] * frame.shape[1] > MAX_ANALYSIS_PIXELS):
+                        return "Limit reached", "Analysis is incomplete. The clip exceeded a frame, time or image size limit."
+                    if last is None:
+                        first_time = now
+                    last = now, index, stamp, None
+                    pipeline.step(frame, *last)
+                    with self.lock:
+                        if self.analysis_stopped(session):
+                            break
+                        self.stats.update(frame=index + 1, source_frame=index, estimated_total=expected)
+                    if stamp - last_preview >= 0.15:
+                        last_preview = stamp
+                        boxes = plate_overlay(pipeline, now)
+                        self.publish_preview(session, frame, index, stamp, index + 1,
+                                             boxes, {"plate_count": len(boxes)})
+            if self.analysis_stopped(session):
+                return "Cancelled", "Analysis stopped."
+            if last is None:
+                return "Source error", "The video contained no decodable frames."
+            if expected is not None and last[1] + 1 < expected:
+                return "Incomplete", "Decoding stopped before the estimated end of the clip."
+            pipeline.flush(*last)
+            return "Finished", "All frames delivered by the decoder were analyzed."
+        finally:
+            capture.release()
+
     def publish_layer(self, session, name, stamp, overlay, stats):
         with self.lock:
             if session == self.session:
@@ -303,13 +417,11 @@ class Workbench:
             "--plate-model", self.args.plate_model, "--ocr-model", self.args.ocr_model,
         ])
         if self.plate_model is None:
-            self.set_status(session, "Loading detector and OCR")
             try:
                 self.plate_model = plate_poc.Models(plate_args)
             except Exception as error:
                 self.layer_error(session, "plates", error)
                 return
-            self.set_status(session, "Running")
 
         return plate_args
 
@@ -333,9 +445,7 @@ class Workbench:
             except Exception as error:
                 self.layer_error(session, "plates", error)
                 return
-            overlay = tuple((track.detection.box, track.result or
-                             ("Unreadable" if track.emitted else "Reading plate"))
-                            for track in pipeline.plates.tracks.values() if now - track.last < 0.20)
+            overlay = plate_overlay(pipeline, now)
             self.publish_layer(session, "plates", stamp, overlay, {
                 "plate_count": len(overlay), "ocr_step_ms": round(1000 * (time.perf_counter() - start), 1),
             })
@@ -351,47 +461,57 @@ class Workbench:
             if stamp - last_published < 1 / 30:
                 continue
             last_published = stamp
-            start = time.perf_counter()
             with self.lock:
-                snapshots = dict(self.layer_snapshot)
-                overlay_stats = dict(self.layer_stats)
-            h, w = frame.shape[:2]
-            width = min(w, 960)
-            preview = cv2.resize(frame, (width, max(1, round(h * width / w))), interpolation=cv2.INTER_AREA)
-            sx, sy = preview.shape[1] / w, preview.shape[0] / h
-            annotated = preview.copy()
-            timing, boxes = snapshots.get("plates", (0, ()))
-            stats = overlay_stats.get("plates", {}) if abs(stamp - timing) <= 0.30 else {}
-            if stats:
-                for box, label in boxes:
-                    draw(annotated, box, label, sx, sy)
-            ok, jpeg = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 83])
-            if not ok:
-                continue
-            count += 1
-            with self.lock:
-                if session != self.session:
-                    return
-                self.frame_id += 1
-                self.recent_raw.append((self.frame_id, preview))
-                self.latest = self.frame_id, jpeg.tobytes()
-                self.last_frame_at = time.monotonic()
-                if self.status in {"Starting", "Reconnecting"}:
-                    self.status = "Running"
-                    self.message = ""
-                self.stats = {**stats, "frame": count, "source_frame": index,
-                              "source_to_preview_ms": round(1000 * (self.last_frame_at - stamp), 1),
-                              "preview_ms": round(1000 * (time.perf_counter() - start), 1)}
+                timing, boxes = self.layer_snapshot.get("plates", (0, ()))
+                stats = self.layer_stats.get("plates", {})
+            if abs(stamp - timing) > 0.30:
+                boxes, stats = (), {}
+            if self.publish_preview(session, frame, index, stamp, count + 1, boxes, stats):
+                count += 1
+
+    def publish_preview(self, session, frame, index, stamp, count, boxes, stats):
+        start = time.perf_counter()
+        h, w = frame.shape[:2]
+        width = min(w, 960)
+        preview = cv2.resize(frame, (width, max(1, round(h * width / w))), interpolation=cv2.INTER_AREA)
+        annotated = preview.copy()
+        for box, label in boxes:
+            draw(annotated, box, label, preview.shape[1] / w, preview.shape[0] / h)
+        ok, jpeg = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 83])
+        if not ok:
+            return False
+        with self.lock:
+            if self.interrupted(session) or self.status == "Cancelling":
+                return False
+            self.frame_id += 1
+            self.recent_raw.append((self.frame_id, preview))
+            self.latest = self.frame_id, jpeg.tobytes()
+            self.last_frame_at = time.monotonic()
+            if self.status in {"Starting", "Reconnecting"}:
+                self.status = "Running"
+                self.message = ""
+            if self.source.kind != "analysis":
+                self.stats.clear()
+            self.stats.update(stats, frame=count, source_frame=index,
+                              source_to_preview_ms=round(1000 * (self.last_frame_at - stamp), 1),
+                              preview_ms=round(1000 * (self.last_frame_at - start), 1))
+            return True
 
     def set_status(self, session, message):
         with self.lock:
-            if session == self.session:
+            if session == self.session and self.status != "Cancelling":
                 self.status = message
 
     def layer_error(self, session, layer, error):
         with self.lock:
             if session == self.session:
                 self.errors[layer] = str(error)
+
+
+def plate_overlay(pipeline, now):
+    return tuple((track.detection.box, track.result or
+                  ("Unreadable" if track.emitted else "Reading plate"))
+                 for track in pipeline.plates.tracks.values() if now - track.last < 0.20)
 
 
 def demo_frame(index):
@@ -520,8 +640,10 @@ def create_app(args):
         return studio.state()
 
     @app.post("/api/upload")
-    def upload_video(file: UploadFile, loop: bool = False):
+    def upload_video(file: UploadFile, loop: bool = False, analyze: bool = False):
         studio = app.state.studio
+        if analyze and loop:
+            raise HTTPException(400, "Analyze every frame runs once. Turn off looping.")
         name = Path(file.filename or "video.mp4").name
         suffix = Path(name).suffix.lower()
         if suffix not in {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".ts"}:
@@ -530,8 +652,9 @@ def create_app(args):
             raise HTTPException(413, "Use a video under 250 MiB.")
         quota_message = "Temporary clip storage is full. Clear inactive uploads."
         with studio.upload_lock:
-            clips = list(studio.uploads.iterdir())
-            available = MAX_UPLOAD_STORAGE - sum(clip.stat().st_size for clip in clips)
+            with studio.lock:
+                clips = list(studio.uploads.iterdir())
+                available = MAX_UPLOAD_STORAGE - sum(clip.stat().st_size for clip in clips)
             if len(clips) >= MAX_UPLOAD_FILES or (file.size is not None and file.size > available):
                 raise HTTPException(507, quota_message)
             path = None
@@ -548,11 +671,18 @@ def create_app(args):
                         output.write(chunk)
                     if total == 0:
                         raise HTTPException(400, "The selected video is empty.")
-                studio.set_source(Source("video", str(path), name, loop))
+                studio.set_source(Source("analysis" if analyze else "video", str(path), name, loop))
             except BaseException:
                 if path is not None:
                     path.unlink(missing_ok=True)
                 raise
+        return studio.state()
+
+    @app.delete("/api/analysis")
+    def cancel_analysis(session: int):
+        studio = app.state.studio
+        if not studio.cancel_analysis(session):
+            raise HTTPException(409, "There is no running analysis for this source.")
         return studio.state()
 
     @app.delete("/api/uploads/inactive")
@@ -560,7 +690,7 @@ def create_app(args):
         studio = app.state.studio
         with studio.upload_lock, studio.lock:
             protected = set(studio.capture_paths.values())
-            if studio.source.kind == "video":
+            if studio.source.kind in ("video", "analysis"):
                 protected.add(Path(studio.source.value))
             removed = 0
             for clip in studio.uploads.iterdir():

@@ -34,9 +34,22 @@ function render(state) {
   }
   const status = `${state.source} · ${state.status}`;
   if (el("source-status").textContent !== status) el("source-status").textContent = status;
-  const detail = state.layer_errors.plates || state.message ||
-    (state.kind === "demo" ? "Generated preview. OCR is off until you open a video or connect a camera." : "");
-  el("message").textContent = detail;
+  const ocrStatus = {
+    off: "Generated preview. OCR is off until you open a video or connect a camera.",
+    loading: "Loading detector and OCR…",
+    ready: "Plate OCR ready.",
+    unavailable: `Plate OCR unavailable. ${state.layer_errors.plates} Check the local models and device, then reopen the video or reconnect the camera to retry.`,
+  }[state.ocr_status] ?? "";
+  if (el("ocr-status").textContent !== ocrStatus) el("ocr-status").textContent = ocrStatus;
+  el("message").textContent = state.message;
+  const analysis = state.kind === "analysis";
+  const total = state.stats.estimated_total;
+  const count = state.stats.frame ?? 0;
+  el("analysis-controls").hidden = !analysis;
+  el("analysis-progress").textContent = total
+    ? `${count} frames analyzed · estimated ${total} total`
+    : `${count} frames analyzed`;
+  el("cancel-analysis").disabled = !["Starting", "Running"].includes(state.status);
   const items = [...state.events].reverse().map((event) => {
     const row = document.createElement("li");
     const review = event.recovery_candidate;
@@ -104,10 +117,19 @@ el("camera").addEventListener("submit", (event) => {
   event.preventDefault();
   selectSource("camera", el("camera-source").value);
 });
+el("analyze").addEventListener("change", () => {
+  const analyze = el("analyze").checked;
+  if (analyze) el("loop").checked = false;
+  el("loop").disabled = analyze;
+});
+el("cancel-analysis").addEventListener("click", () => action(async () => {
+  render(await (await request(`/api/analysis?session=${session}`, "DELETE")).json());
+}));
 el("upload").addEventListener("submit", (event) => {
   event.preventDefault();
   action(async () => {
-    const response = await request(`/api/upload?loop=${el("loop").checked}`, "POST", new FormData(el("upload")));
+    const params = new URLSearchParams({loop: el("loop").checked, analyze: el("analyze").checked});
+    const response = await request(`/api/upload?${params}`, "POST", new FormData(el("upload")));
     render(await response.json());
   });
 });

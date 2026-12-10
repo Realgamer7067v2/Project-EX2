@@ -1,7 +1,8 @@
 "use strict";
 
 const get = (id) => document.getElementById(id);
-const casePicker = get("case");
+const caseButtons = document.querySelectorAll("[data-case]");
+let selectedCase = "recovery";
 const framePicker = get("frame");
 const imageURL = (id) => `/api/measured-replay/image/${encodeURIComponent(id)}`;
 const seek = get("seek");
@@ -17,7 +18,7 @@ let playing = false;
 let timer;
 
 function frames() {
-  return report.cases[casePicker.value].raw_crops;
+  return report.cases[selectedCase].raw_crops;
 }
 
 function syncControls(index, committed = true) {
@@ -147,7 +148,7 @@ function showCase() {
   get("raw").hidden = true;
   thumbnails.hidden = true;
   get("frame-position").textContent = "";
-  const current = report.cases[casePicker.value];
+  const current = report.cases[selectedCase];
   get("truth").textContent = current.truth;
   const recovery = current.verdict === "review_only";
   get("verdict").textContent = recovery ? "Needs review" : "Unreadable";
@@ -180,7 +181,17 @@ function showCase() {
   }));
 }
 
-casePicker.addEventListener("change", showCase);
+for (const button of caseButtons) {
+  button.addEventListener("click", () => {
+    const nextCase = button.dataset.case;
+    if (nextCase === selectedCase) return;
+    selectedCase = nextCase;
+    for (const item of caseButtons) {
+      item.setAttribute("aria-pressed", String(item === button));
+    }
+    showCase();
+  });
+}
 framePicker.addEventListener("change", () => manualSeek(Number(framePicker.value)));
 seek.addEventListener("input", () => manualSeek(Number(seek.value)));
 play.addEventListener("click", () => {

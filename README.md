@@ -23,6 +23,19 @@ local image and **Resume preview** returns to the latest frame. Export
 recent raw decisions as JSONL. Review candidates appear separately from
 confirmed reads and background candidates stay out of the raw event export.
 
+Select **Analyze every frame** before opening a recording when a plate
+is only clear for a few frames. Analysis runs once at inference pace,
+shows the number of processed frames, and records vote indices and crop
+digests on confirmed reads. Keep the original recording if you need to
+export that evidence later. Camera and ordinary uploads still prioritize
+a current preview. Cancel analysis or switch sources to abandon it.
+
+Analysis is limited to 250 MiB per upload, 3,600 frames, 120 seconds of
+source time, about two megapixels per frame, and 180 seconds elapsed.
+Cancellation takes effect after the current native decode or inference
+call returns. A limit or early decode failure is shown separately from
+completion. The JSONL retains the latest 200 decisions.
+
 The first real recognition run can download its detection and OCR models.
 See the [Open Image Models detector reference](https://ankandrew.github.io/open-image-models/latest/reference/)
 and [FastPlateOCR model zoo](https://ankandrew.github.io/fast-plate-ocr/latest/inference/model_zoo/).
@@ -32,7 +45,8 @@ redistribution. The repository includes no weights.
 ## Measured plate replay
 
 The replay presents two deterministic generated cases with recorded CPU
-OCR, exact crop stepping, seeking and slow playback. It works without
+OCR, exact crop stepping, seeking and slow playback. Use the case buttons
+to switch directly between recovery and severe smear. It works without
 camera access, a model cache, or inference once the bundle exists.
 
 To prepare the bundle, place the official CCT ONNX and YAML files together.
@@ -65,7 +79,8 @@ require the original video and new destinations. They verify recorded
 BGR pixel digests before producing output. The MP4 is video-only at fixed
 30 fps and boxes only the frames that voted. Digest agreement covers listed
 crop pixels. OCR correctness and source authenticity still need independent review.
-The dashboard JSONL and offline vote-evidence JSONL are distinct exports.
+Ordinary dashboard JSONL does not carry vote evidence. JSONL from
+**Analyze every frame** also works with the offline evidence exporters.
 
 ## NVIDIA and Docker
 
